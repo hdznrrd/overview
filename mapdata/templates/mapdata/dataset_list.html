@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Overview Datasets</title>
+    <style>
+        :root { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+        body { margin: 0 auto; max-width: 800px; padding: 2rem 1.5rem; line-height: 1.5; }
+        h1 { margin-bottom: 0.5rem; }
+        p.lead { color: #555; margin-top: 0; }
+        ul { padding-left: 1.25rem; }
+        .empty { padding: 1rem; border: 1px dashed #bbb; border-radius: 8px; background: #fafafa; }
+        .dataset-card { padding: 1rem; border: 1px solid #e0e0e0; border-radius: 8px; margin-bottom: 1rem; }
+        .dataset-card h2 { margin: 0; font-size: 1.1rem; }
+        .meta { font-size: 0.85rem; color: #666; margin-top: 0.25rem; }
+        a.button { display: inline-block; margin-top: 0.75rem; padding: 0.4rem 0.8rem; border-radius: 4px; background: #2563eb; color: #fff; text-decoration: none; }
+    </style>
+</head>
+<body>
+    <h1>Overview datasets</h1>
+    <p class="lead">Choose a dataset to open the public Leaflet map, or head to the <a href="/admin/">Django admin</a> to create content.</p>
+
+    {% if datasets %}
+        {% for dataset in datasets %}
+            <article class="dataset-card">
+                <h2>{{ dataset.name }}</h2>
+                {% if dataset.description %}<p>{{ dataset.description }}</p>{% endif %}
+                <p class="meta">Slug: {{ dataset.slug }} · Short URL: <a href="{{ dataset.short_url }}">{{ dataset.short_url }}</a></p>
+                <a class="button" href="{% url 'mapdata:dataset-detail' dataset.slug %}">Open map</a>
+            </article>
+        {% endfor %}
+    {% else %}
+        <div class="empty">
+            <strong>No datasets yet.</strong>
+            <p>Create locations, areas, and datasets in the admin, then they will appear here automatically.</p>
+        </div>
+    {% endif %}
+</body>
+</html>

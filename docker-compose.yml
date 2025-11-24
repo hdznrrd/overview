@@ -1,0 +1,37 @@
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: overview
+      POSTGRES_USER: overview
+      POSTGRES_PASSWORD: overview
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U overview"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  web:
+    build:
+      context: .
+    command: python manage.py runserver 0.0.0.0:8000
+    environment:
+      DATABASE_URL: postgres://overview:overview@db:5432/overview
+      DJANGO_DEBUG: "true"
+      ALLOWED_HOSTS: localhost,127.0.0.1,web,192.168.88.243
+      SITE_BASE_URL: http://192.168.88.243:8000
+    volumes:
+      - .:/app:Z
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:

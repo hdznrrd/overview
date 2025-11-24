@@ -1,0 +1,239 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{{ dataset.name }} | Overview Map</title>
+    <link
+        rel="stylesheet"
+        href="{% static 'vendor/leaflet/leaflet.css' %}"
+    />
+    <style>
+        :root {
+            color-scheme: light dark;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        }
+        body {
+            margin: 0;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+        header, footer {
+            padding: 1rem;
+            background: rgba(0, 0, 0, 0.05);
+        }
+        header h1 {
+            margin: 0;
+            font-size: 1.25rem;
+        }
+        header p {
+            margin: 0.5rem 0 0;
+            max-width: 60ch;
+        }
+        #map {
+            flex: 1;
+            min-height: 60vh;
+        }
+        .meta {
+            font-size: 0.9rem;
+            color: #555;
+            margin-top: 0.5rem;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 1rem;
+        }
+        .meta span {
+            white-space: nowrap;
+        }
+        .status {
+            padding: 0.5rem 1rem;
+            font-size: 0.9rem;
+        }
+        .share-card {
+            display: flex;
+            gap: 1.5rem;
+            align-items: center;
+            padding: 1rem;
+            margin: 1rem;
+            border: 1px solid rgba(0,0,0,0.1);
+            border-radius: 8px;
+            background: rgba(0,0,0,0.02);
+            flex-wrap: wrap;
+        }
+        .share-card img {
+            width: 140px;
+            height: 140px;
+            image-rendering: pixelated;
+            background: #fff;
+            padding: 0.5rem;
+            border-radius: 8px;
+        }
+        .share-card .details {
+            min-width: 220px;
+        }
+        .share-card .details p {
+            margin: 0.3rem 0;
+        }
+    </style>
+</head>
+<body>
+<header>
+    <h1>{{ dataset.name }}</h1>
+    {% if dataset.description %}
+        <p>{{ dataset.description }}</p>
+    {% endif %}
+    <div class="meta">
+        <span>Dataset ID: {{ dataset.identifier }}</span>
+        <span>Slug: {{ dataset.slug }}</span>
+        <span>Short URL: <a href="{{ dataset.short_url }}">{{ dataset.short_url }}</a></span>
+    </div>
+    <section class="share-card" aria-label="Share links and QR code">
+        <div class="details">
+            <strong>Share this dataset</strong>
+            <p><a href="{{ dataset.short_url }}">{{ dataset.short_url }}</a></p>
+            <p>Scan or copy the link to open the map anywhere.</p>
+        </div>
+        <img src="{{ dataset_qr_data_uri }}" alt="QR code linking to {{ dataset.name }}" />
+    </section>
+</header>
+<div id="map" role="region" aria-label="Dataset map"></div>
+<div class="status" id="status" aria-live="polite">Loading dataset…</div>
+<footer>
+    Data provided by the Overview backend. Tiles © OpenStreetMap contributors.
+</footer>
+
+<script
+    src="{% static 'vendor/leaflet/leaflet.js' %}"
+></script>
+{{ dataset_api_url|json_script:"dataset-api" }}
+<script>
+const datasetApiUrl = JSON.parse(document.getElementById('dataset-api').textContent);
+const statusBanner = document.getElementById('status');
+const map = L.map('map');
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+}).addTo(map);
+const markerGroup = L.layerGroup().addTo(map);
+const areaGroup = L.layerGroup().addTo(map);
+const relationGroup = L.layerGroup().addTo(map);
+const locationIndex = new Map();
+const areaIndex = new Map();
+
+function setStatus(text, isError = false) {
+    statusBanner.textContent = text;
+    statusBanner.style.color = isError ? '#b00020' : 'inherit';
+}
+function fitBounds(bounds) {
+    if (bounds.length) {
+        map.fitBounds(bounds, {padding: [40, 40]});
+    } else {
+        map.setView([0, 0], 2);
+    }
+}
+
+function computeAreaCentroid(polygon) {
+    if (!Array.isArray(polygon) || polygon.length === 0) {
+        return null;
+    }
+    let sumLat = 0;
+    let sumLng = 0;
+    polygon.forEach(point => {
+        if (Array.isArray(point) && point.length === 2) {
+            sumLat += Number(point[0]) || 0;
+            sumLng += Number(point[1]) || 0;
+        }
+    });
+    const count = polygon.length;
+    return count ? [sumLat / count, sumLng / count] : null;
+}
+
+function buildRelationPath(rel) {
+    if (Array.isArray(rel.path) && rel.path.length) {
+        return rel.path;
+    }
+    const derived = [];
+    rel.locations.forEach(id => {
+        const point = locationIndex.get(id);
+        if (point) {
+            derived.push(point);
+        }
+    });
+    rel.areas.forEach(id => {
+        const center = areaIndex.get(id);
+        if (center) {
+            derived.push(center);
+        }
+    });
+    return derived;
+}
+
+function renderDataset(data) {
+    markerGroup.clearLayers();
+    areaGroup.clearLayers();
+    relationGroup.clearLayers();
+    const bounds = [];
+    locationIndex.clear();
+    areaIndex.clear();
+    data.locations.forEach(loc => {
+        const point = [loc.lat, loc.lng];
+        locationIndex.set(loc.id, point);
+        let marker;
+        if (loc.iconUrl) {
+            const icon = L.icon({ iconUrl: loc.iconUrl, iconSize: [28, 28] });
+            marker = L.marker(point, { icon });
+        } else {
+            marker = L.marker(point);
+        }
+        const content = `<strong>${loc.label}</strong><br/>${loc.description || ''}`;
+        marker.bindPopup(content);
+        marker.addTo(markerGroup);
+        bounds.push(point);
+    });
+    data.areas.forEach(area => {
+        if (Array.isArray(area.polygon) && area.polygon.length) {
+            const polygon = L.polygon(area.polygon, {
+                color: area.strokeColor,
+                fillColor: area.fillColor,
+                fillOpacity: area.fillOpacity,
+            }).bindPopup(`<strong>${area.name}</strong><br/>${area.description || ''}`);
+            polygon.addTo(areaGroup);
+            bounds.push(...area.polygon);
+            const centroid = computeAreaCentroid(area.polygon);
+            if (centroid) {
+                areaIndex.set(area.id, centroid);
+            }
+        }
+    });
+    data.relations.forEach(rel => {
+        const points = buildRelationPath(rel);
+        if (points.length >= 2) {
+            const polyline = L.polyline(points, {
+                color: rel.color,
+                weight: rel.weight,
+            }).bindPopup(`<strong>${rel.name}</strong><br/>${rel.description || ''}`);
+            polyline.addTo(relationGroup);
+            bounds.push(...points);
+        }
+    });
+    fitBounds(bounds);
+    setStatus(`Loaded ${data.locations.length} locations, ${data.areas.length} areas, ${data.relations.length} relations.`);
+}
+async function hydrate() {
+    try {
+        const response = await fetch(datasetApiUrl);
+        if (!response.ok) {
+            throw new Error(`Failed to load dataset (${response.status})`);
+        }
+        const payload = await response.json();
+        renderDataset(payload);
+    } catch (error) {
+        console.error(error);
+        setStatus('Could not load the dataset. Please try again later.', true);
+    }
+}
+hydrate();
+</script>
+</body>
+</html>
